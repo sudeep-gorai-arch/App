@@ -24,7 +24,7 @@ const API = axios.create({
 // The login endpoint must not carry an older account's JWT.
 API.interceptors.request.use(
   async (config: InternalAxiosRequestConfig) => {
-    if (config.url === '/auth/google' || config.url === '/auth/login') {
+    if (config.url === '/auth/google' || config.url === '/auth/login' || config.url === '/downloads/guest-session' || config.url?.startsWith('/downloads/public/')) {
       delete config.headers.Authorization;
       return config;
     }

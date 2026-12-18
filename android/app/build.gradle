@@ -110,9 +110,8 @@ android {
             signingConfig signingConfigs.debug
         }
         release {
-            // Caution! In production, you need to generate your own keystore file.
-            // see https://reactnative.dev/docs/signed-apk-android.
-            signingConfig signingConfigs.debug
+            // Production signing is injected by EAS or configured outside source control.
+            // Never sign a release with the publicly known debug key.
             def enableShrinkResources = findProperty('android.enableShrinkResourcesInReleaseBuilds') ?: 'false'
             shrinkResources enableShrinkResources.toBoolean()
             minifyEnabled enableMinifyInReleaseBuilds
@@ -185,4 +184,14 @@ dependencies {
 // Local Gradle release builds still require a separately configured upload key.
 if (file("./eas-build.gradle").exists()) {
     apply from: "./eas-build.gradle"
+}
+
+
+gradle.taskGraph.whenReady { graph ->
+    if (graph.allTasks.any { it.project == project && it.name ==~ /(?i)(assemble|bundle|package).*release.*/ }) {
+        def releaseSigning = android.buildTypes.release.signingConfig
+        if (releaseSigning == null || releaseSigning.name == "debug") {
+            throw new GradleException("Release signing requires an upload key; use EAS production signing.")
+        }
+    }
 }
