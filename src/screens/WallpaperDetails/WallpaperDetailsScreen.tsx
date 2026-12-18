@@ -35,6 +35,8 @@ import { RootStackParamList } from '../../navigation/RootStackParamList';
 import { getProfile } from '../../services/authService';
 
 import API from '../../services/api';
+import { commitDownload, createClientRequestId, preflightDownload } from '../../services/downloadService';
+import { getStoredToken } from '../../services/authSessionStorage';
 import { downloadWallpaperToDevice } from '../../services/downloadCoordinator';
 import {
   getFavoriteStatus,
@@ -204,20 +206,6 @@ const getApiErrorMessage = (error: any) =>
   error?.response?.data?.error ||
   error?.message ||
   '';
-
-const clearSavedToken = async () => {
-  try {
-    await SecureStore.deleteItemAsync('token');
-  } catch {
-    // ignore
-  }
-
-  try {
-    await AsyncStorage.removeItem('token');
-  } catch {
-    // ignore
-  }
-};
 
 const getWallpaperId = (wallpaper: any) =>
   String(
@@ -1184,9 +1172,7 @@ const WallpaperDetailsScreen = ({ navigation, route }: Props) => {
     setStatus('downloading');
 
     try {
-      const token =
-        (await SecureStore.getItemAsync('token')) ||
-        (await AsyncStorage.getItem('token'));
+      const token = await getStoredToken();
       const ownerType = token ? 'user' : 'guest';
       const sourceUrl = isVideo
         ? getWallpaperVideoUrl(wallpaper) || videoUrl || downloadFallbackUrl
@@ -1292,7 +1278,6 @@ const WallpaperDetailsScreen = ({ navigation, route }: Props) => {
       const message = getApiErrorMessage(error);
 
       if (statusCode === 401) {
-        await clearSavedToken();
         toast.info('Your session expired. Please sign in again.');
         navigation.navigate('MainTabs', { screen: 'Profile' });
         return;
@@ -1422,7 +1407,6 @@ const WallpaperDetailsScreen = ({ navigation, route }: Props) => {
       });
 
       if (getApiErrorStatus(error) === 401) {
-        await clearSavedToken();
 
         Alert.alert(
           'Session expired',
@@ -1459,11 +1443,20 @@ const WallpaperDetailsScreen = ({ navigation, route }: Props) => {
 
   const onApplyWallpaper = async (target: WallpaperApplyTarget) => {
     if (isVideo) {
-      const liveWallpaperUrl =
-        videoUrl ||
-        getWallpaperVideoUrl(wallpaper) ||
-        getWallpaperDownloadUrl(wallpaper);
-
+      if (status === 'downloading') return;
+      setStatus('downloading');
+      let liveWallpaperUrl: string | null = null;
+      try {
+        const ownerType = (await getStoredToken()) ? 'user' : 'guest';
+        await preflightDownload(wallpaperId, ownerType);
+        const result = await commitDownload(wallpaperId, createClientRequestId(), ownerType);
+        liveWallpaperUrl = result.downloadUrl || null;
+      } catch (error) {
+        Alert.alert('Unable to authorize video', getApiErrorMessage(error) || 'Try again later.');
+        return;
+      } finally {
+        setStatus('idle');
+      }
       const previewImage = finalImage || getWallpaperPreviewImage(wallpaper);
 
       if (!liveWallpaperUrl) {
@@ -1676,7 +1669,7 @@ const WallpaperDetailsScreen = ({ navigation, route }: Props) => {
       const response = await getProfile();
       const user = response.data;
 
-      if (!user.isPremium) {
+      if (!isPremiumUserActive(user)) {
         toast.warning(
           'This wallpaper requires an active Premium subscription.',
         );
@@ -1691,7 +1684,6 @@ const WallpaperDetailsScreen = ({ navigation, route }: Props) => {
       return true;
     } catch (error: any) {
       if (getApiErrorStatus(error) === 401) {
-        await clearSavedToken();
 
         navigation.navigate('MainTabs', {
           screen: 'Profile',

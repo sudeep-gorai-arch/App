@@ -35,21 +35,7 @@ export const getDownloads = async (query: DownloadQuery = {}) => {
 
 const GUEST_ID_KEY = 'guest_id';
 
-export const createClientRequestId = () => {
-  try {
-    if (typeof Crypto.randomUUID === 'function') {
-      return Crypto.randomUUID();
-    }
-  } catch {
-    // fallback below
-  }
-
-  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, token => {
-    const random = Math.floor(Math.random() * 16);
-    const value = token === 'x' ? random : (random & 0x3) | 0x8;
-    return value.toString(16);
-  });
-};
+export const createClientRequestId = () => Crypto.randomUUID();
 
 export const getGuestId = async (): Promise<string> => {
   // Native Android ID remains stable across ordinary app-data clears and
@@ -95,16 +81,32 @@ const postDownloadAction = async (
   }
 
   const guestId = await getGuestId();
-  const response = await API.post<ApiResponse<DownloadAccessResponse>>(
+  const key = 'guest_credential_v1';
+  const cached = await SecureStore.getItemAsync(key);
+  const enroll = async () => {
+    const response = await API.post<ApiResponse<{ guestId: string; credential: string }>>('/downloads/guest-session', {}, {
+      headers: { 'x-guest-id': guestId },
+    });
+    const credential = response.data.data.credential;
+    if (!credential) throw new Error('Guest authorization unavailable.');
+    await SecureStore.setItemAsync(key, guestId + ':' + credential);
+    return credential;
+  };
+  let credential = cached?.startsWith(guestId + ':') ? cached.slice(guestId.length + 1) : await enroll();
+  const submit = () => API.post<ApiResponse<DownloadAccessResponse>>(
     `/downloads/public/${action}`,
     body,
     {
       headers: {
-        'x-guest-id': guestId,
+        'x-guest-id': guestId, 'x-guest-credential': credential,
       },
     },
   );
-  return unwrapResponse(response);
+  try { return unwrapResponse(await submit()); } catch (error: any) {
+    if (error?.status !== 403 || !String(error?.message).includes('Guest authorization')) throw error;
+    credential = await enroll();
+    return unwrapResponse(await submit());
+  }
 };
 
 export const preflightDownload = async (

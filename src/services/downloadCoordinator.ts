@@ -1,8 +1,10 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { AxiosError } from 'axios';
+import { getStoredSession } from './authSessionStorage';
 
 import {
   commitDownload,
+  getGuestId,
   createClientRequestId,
   ensureDownloadAllowed,
   preflightDownload,
@@ -27,10 +29,17 @@ import {
 } from './deviceMediaService';
 
 const activeWallpaperDownloads = new Set<string>();
-const pendingKey = (ownerType: DownloadOwnerType, wallpaperId: string) =>
-  `@flexiwalls:download-retry:v1:${ownerType}:${wallpaperId}`;
+const pendingKey = (owner: string, wallpaperId: string) =>
+  `@flexiwalls:download-retry:v2:${owner}:${wallpaperId}`;
+const ownerIdentity = async (type: DownloadOwnerType) => {
+  if (type === 'guest') return 'guest:' + await getGuestId();
+  const { token, user } = await getStoredSession();
+  const id = user && JSON.parse(user)?.id;
+  if (!token || !id) throw new Error('Please sign in again.');
+  return 'user:' + id;
+};
 
-const getPendingRequestId = async (ownerType: DownloadOwnerType, wallpaperId: string) => {
+const getPendingRequestId = async (ownerType: string, wallpaperId: string) => {
   const stored = await AsyncStorage.getItem(pendingKey(ownerType, wallpaperId));
   return stored && /^[a-f0-9-]{36}$/i.test(stored) ? stored : null;
 };
@@ -59,7 +68,7 @@ export type DownloadCoordinatorResult =
 const isNetworkError = (error: any) =>
   error?.message === 'Network Error' ||
   error?.code === 'ERR_NETWORK' ||
-  !error?.response;
+  (!error?.response && !error?.status);
 
 const getResponseUrl = (
   response: DownloadAccessResponse,
@@ -86,7 +95,6 @@ const mergeWallpaperResponse = (
   response: DownloadAccessResponse,
 ) => ({
   ...wallpaper,
-  ...response,
   id: String(response?.wallpaperId || wallpaper?.id || ''),
   downloadCount:
     getServerDownloadCount(response) ??
@@ -154,7 +162,8 @@ export const downloadWallpaperToDevice = async (input: {
     }
 
     // A previously charged request can be retried without consuming a new slot.
-    const pendingRequestId = await getPendingRequestId(input.ownerType, wallpaperId);
+    const owner = await ownerIdentity(input.ownerType);
+    const pendingRequestId = await getPendingRequestId(owner, wallpaperId);
     const preflight = pendingRequestId ? null : await preflightDownload(wallpaperId, input.ownerType);
 
     // Close the race where another tap/download completed while permission or
@@ -166,19 +175,22 @@ export const downloadWallpaperToDevice = async (input: {
 
     // A quota is reserved atomically on the backend before the unrestricted
     // media URL is returned. Preflight never exposes a full media URL.
-    const clientRequestId = pendingRequestId || createClientRequestId();
+    let clientRequestId = pendingRequestId || createClientRequestId();
     // Persist before authorizing. Survives app restart or a failed transfer.
-    await AsyncStorage.setItem(pendingKey(input.ownerType, wallpaperId), clientRequestId);
+    await AsyncStorage.setItem(pendingKey(owner, wallpaperId), clientRequestId);
     let committed: DownloadAccessResponse;
     try {
+      if (await ownerIdentity(input.ownerType) !== owner) throw new Error('Account changed; try again.');
       committed = await commitDownload(wallpaperId, clientRequestId, input.ownerType);
     } catch (error: any) {
       // This wallpaper may have a pending retry created by a different
       // signed-in account. Never keep replaying another owner's request ID.
-      if (pendingRequestId && error?.response?.status === 409) {
-        await AsyncStorage.removeItem(pendingKey(input.ownerType, wallpaperId));
+      if (pendingRequestId && (error?.status ?? error?.response?.status) === 409) {
+        await AsyncStorage.removeItem(pendingKey(owner, wallpaperId));
         const freshRequestId = createClientRequestId();
-        await AsyncStorage.setItem(pendingKey(input.ownerType, wallpaperId), freshRequestId);
+        clientRequestId = freshRequestId;
+        await AsyncStorage.setItem(pendingKey(owner, wallpaperId), freshRequestId);
+        if (await ownerIdentity(input.ownerType) !== owner) throw new Error("Account changed; try again.");
         committed = await commitDownload(wallpaperId, freshRequestId, input.ownerType);
       } else {
         throw error;
@@ -190,7 +202,7 @@ export const downloadWallpaperToDevice = async (input: {
     }
 
     // NOTE: a failed transfer can still consume the reserved quota. This is
-    // intentional fail-closed behavior while direct media URLs are public.
+    // intentional fail-closed behavior for protected media.
     const savedAsset = await saveWallpaperAsset({
       wallpaperId,
       sourceUrl,
@@ -199,14 +211,14 @@ export const downloadWallpaperToDevice = async (input: {
     });
     const now = new Date().toISOString();
     const committedWallpaper = mergeWallpaperResponse(
-      { ...input.wallpaper, ...preflight },
+      input.wallpaper,
       committed,
     );
     const record: DeviceDownloadRecord = {
       wallpaperId,
       assetId: savedAsset.assetId,
       localUri: savedAsset.localUri,
-      sourceUrl,
+      sourceUrl: null,
       mediaKind: savedAsset.mediaKind,
       fileName: savedAsset.fileName,
       albumName: savedAsset.albumName,
@@ -237,7 +249,7 @@ export const downloadWallpaperToDevice = async (input: {
       throw error;
     }
 
-    await AsyncStorage.removeItem(pendingKey(input.ownerType, wallpaperId));
+    await AsyncStorage.removeItem(pendingKey(owner, wallpaperId));
     return { type: 'downloaded', record, response: committed };
   } finally {
     activeWallpaperDownloads.delete(wallpaperId);
@@ -271,7 +283,7 @@ export const syncPendingDeviceDownloads = async () => {
       });
       committedWallpaperIds.push(record.wallpaperId);
     } catch (error: any) {
-      if (isNetworkError(error) || error?.response?.status === 401) {
+      if (isNetworkError(error) || (error?.status ?? error?.response?.status) === 401) {
         continue;
       }
 

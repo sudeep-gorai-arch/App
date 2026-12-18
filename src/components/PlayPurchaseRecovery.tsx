@@ -45,7 +45,7 @@ export default function PlayPurchaseRecovery() {
     const userId = auth.user?.id;
     const sessionToken = auth.token;
 
-    if (!connected || !userId || !sessionToken || isCurrentPremium(auth.user)) {
+    if (!connected || !userId || !sessionToken) {
       return;
     }
     if (network.isConnected === false || network.isInternetReachable === false) {

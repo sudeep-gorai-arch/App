@@ -14,6 +14,7 @@ import {
   persistSession,
   clearStoredSession,
   persistProfileForToken,
+  invalidateSessionForToken,
   subscribeToSessionInvalidation,
 } from '../services/authSessionStorage';
 
@@ -72,6 +73,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
 
   // Deduplicate concurrent profile updates triggered by login, focus and resume.
   const profileRefreshInFlight = useRef<Promise<void> | null>(null);
+  const profileRefreshToken = useRef<string | null>(null);
   const playSyncInFlight = useRef<Promise<boolean> | null>(null);
 
   useEffect(() => subscribeToSessionInvalidation(() => {
@@ -92,8 +94,10 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   }, []);
 
   const restoreSession = async () => {
+    let restoringToken: string | null = null;
     try {
       const { token: savedToken, user: savedUser } = await getStoredSession();
+      restoringToken = savedToken;
 
       if (!savedToken || !savedUser) {
         // Guest User -> Ads Enabled
@@ -108,7 +112,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
       const cachedProfile = JSON.parse(savedUser) as User;
       setToken(savedToken);
       setUser(cachedProfile);
-      AdController.setPremiumUser(Boolean(cachedProfile.isPremium));
+      AdController.setPremiumUser(isCurrentPremium(cachedProfile));
 
       try {
         await refreshProfile();
@@ -118,13 +122,8 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
         console.warn('Unable to refresh profile while offline; retaining cached session.');
       }
     } catch (error) {
-      console.log('RESTORE SESSION ERROR', error);
-
-      await clearStoredSession();
-
-      setToken(null);
-
-      setUser(null);
+      console.warn('Unable to restore session.');
+      if (restoringToken) await invalidateSessionForToken(restoringToken);
     } finally {
       setLoading(false);
     }
@@ -139,9 +138,9 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
 
     setToken(jwt);
 
-    AdController.setPremiumUser(profile.isPremium);
-
-    await refreshProfile();
+    setUser(profile);
+    AdController.setPremiumUser(isCurrentPremium(profile));
+    void refreshProfile().catch(() => console.warn('Profile refresh deferred.'));
   };
 
   const signInGoogle = async () => {
@@ -181,11 +180,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     } catch (error: any) {
       console.log('========== GOOGLE ERROR ==========');
 
-      console.log(error);
-
-      console.log('Code:', error?.code);
-
-      console.log('Message:', error?.message);
+      console.warn('Google sign-in failed:', error?.code || 'unknown');
 
       switch (error?.code) {
         case statusCodes.SIGN_IN_CANCELLED:
@@ -238,13 +233,13 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   const refreshProfile = useCallback(async (): Promise<void> => {
     // Background refreshes must not toggle the initial app loading state.
     // Otherwise Profile unmounts its content and its focus effect can retrigger.
-    if (profileRefreshInFlight.current) {
+    const sessionToken = await getStoredToken();
+    if (!sessionToken) return;
+    if (profileRefreshInFlight.current && profileRefreshToken.current === sessionToken) {
       return profileRefreshInFlight.current;
     }
 
     const request = (async () => {
-      const sessionToken = await getStoredToken();
-      if (!sessionToken) return;
       // A transient subscription status error must not discard a valid profile.
       const status = await getSubscriptionStatus().catch(() => null);
       const response = await getProfile();
@@ -260,12 +255,14 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
       });
     })();
 
+    profileRefreshToken.current = sessionToken;
     profileRefreshInFlight.current = request;
     try {
       await request;
     } finally {
       if (profileRefreshInFlight.current === request) {
         profileRefreshInFlight.current = null;
+        profileRefreshToken.current = null;
       }
     }
   }, []);
