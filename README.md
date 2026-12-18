@@ -17,7 +17,7 @@ Run `npm start` to restart Metro for an installed development build. For iOS dev
 
 - [API](https://github.com/sudeep-gorai-arch/backend-trail) requests use the base URL in `src/services/api.ts`. The default points to the hosted API. For isolated testing, set it to an HTTPS test backend reachable from the device before building.
 - Google sign-in uses the public web client ID in `src/context/AuthContext.tsx`. Match the API's Google client ID and register the Android signing certificate for `com.flexiwalls.app`.
-- `src/config/googlePlayBilling.ts` maps monthly and yearly subscriptions and the lifetime purchase. Quarterly purchases are web-only. Keep Google Play service credentials on the server.
+- `src/config/googlePlayBilling.ts` maps monthly and yearly subscriptions and the lifetime purchase. Keep Google Play service credentials on the server.
 - `src/services/downloadCoordinator.ts` coordinates downloads. The native Android bridge handles device media and wallpaper actions.
 
 ## Check a change
