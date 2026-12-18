@@ -20,7 +20,7 @@ test('background profile refresh does not show full-screen loading spinner', () 
 });
 
 test('concurrent refresh requests are coalesced', () => {
-  assert.match(refresh, /if \(profileRefreshInFlight\.current\)/);
+  assert.match(refresh, /if \(profileRefreshInFlight\.current && profileRefreshToken\.current === sessionToken\)/);
   assert.match(refresh, /return profileRefreshInFlight\.current/);
   assert.match(refresh, /profileRefreshInFlight\.current = request/);
   assert.match(refresh, /profileRefreshInFlight\.current = null/);
