@@ -43,7 +43,7 @@ type QuickFact = {
   text: string;
 };
 
-const LAST_UPDATED = 'October 27, 2026';
+const LAST_UPDATED = 'December 19, 2026';
 const SUPPORT_EMAIL = 'support.flexiwalls@gmail.com';
 
 const HERO_GRADIENT = ['#8B5CF6', '#EC4899', '#3B82F6'] as const;
@@ -112,6 +112,10 @@ const SECTIONS: PolicySection[] = [
       {
         label: 'App activity:',
         text: 'We process favorites, likes, wallpaper download history, selected download quality, daily download counts, subscription status and related activity needed to provide features and prevent abuse.',
+      },
+      {
+        label: 'Wallpaper search:',
+        text: 'When you search for wallpapers, the app sends your search terms to our backend to return matching wallpapers. Search terms can appear in operational request logs used to run and troubleshoot the service.',
       },
       {
         label: 'Guest activity:',
@@ -221,10 +225,13 @@ const SECTIONS: PolicySection[] = [
     title: '6. Premium purchases',
     icon: 'card-outline',
     summary:
-      'Google Play handles payment credentials while FlexiWalls verifies and records the purchase.',
+      'Google Play Billing processes Android purchases. Razorpay processes checkout on the website.',
     items: [
       {
         text: 'Purchases made in the Android app are processed through Google Play Billing. Google handles payment credentials and payment methods connected to your Google Play account.',
+      },
+      {
+        text: 'Purchases made on the FlexiWalls website are processed by Razorpay. Razorpay handles payment details for website checkout; FlexiWalls receives order and transaction information to verify the payment and activate premium access.',
       },
       {
         text: 'FlexiWalls receives purchase and subscription information needed to verify the transaction, activate premium access, restore purchases, process cancellation or expiry, resolve disputes, prevent fraud and satisfy accounting or legal requirements.',
@@ -250,6 +257,10 @@ const SECTIONS: PolicySection[] = [
       {
         label: 'Google:',
         text: 'Google provides Sign-In, Google Play Billing, Google Mobile Ads, Play services and related fraud-prevention, attribution and device services.',
+      },
+      {
+        label: 'Razorpay:',
+        text: 'Razorpay processes payments for the FlexiWalls website. It does not process purchases made in the Android app.',
       },
       {
         label: 'Backend hosting:',
@@ -301,7 +312,7 @@ const SECTIONS: PolicySection[] = [
       },
       {
         label: 'Purchase records:',
-        text: 'Transaction and entitlement records may be retained for accounting, tax, refunds, disputes, chargebacks, fraud prevention and compliance. Following account deletion, limited residual records are retained for up to 15 days, unless a longer period is required by law.',
+        text: 'Limited transaction records are kept only as needed for accounting, tax, refunds, disputes, chargebacks, fraud prevention or legal compliance.',
       },
     ],
   },
@@ -312,19 +323,17 @@ const SECTIONS: PolicySection[] = [
     summary:
       'You can delete your account in the app or request deletion by email.',
     items: [
-      { text: "We process emailed deletion requests within 3 days of receipt. Account ownership must be verified before personal data is deleted." },
-      { text: "After account deletion, limited residual records are retained for up to 15 days and then deleted. Records that must be kept longer to meet a legal obligation are retained only for the legally required period." },
       {
-        text: 'To delete your account in the app, open Settings and select “Delete Account and Data.” This sends a deletion request to the FlexiWalls service.',
+        text: 'To delete your account in the app, open Settings and select “Delete Account and Data.” When the request succeeds, the service removes your account and associated server records immediately, except for limited information described below.',
       },
       {
-        text: 'We remove the account and associated server-side data that is not required to be retained by law or for legitimate security, fraud-prevention, transaction or dispute purposes.',
+        text: 'Limited records, such as operational logs or transaction records, may be kept separately only as long as necessary for security, fraud prevention, transaction or dispute handling, or legal obligations.',
       },
       {
         text: 'You may also request deletion by emailing support.flexiwalls@gmail.com with the subject “FlexiWalls Account Deletion Request” and including the email address associated with your account.',
       },
       {
-        text: 'We may ask you to verify account ownership before completing an email request.',
+        text: 'Email requests are handled separately from in-app deletion. We may ask you to verify account ownership before we complete the request.',
       },
       {
         text: 'Deleting your account does not automatically remove wallpaper files already saved on your device and does not automatically cancel a Google Play subscription.',
